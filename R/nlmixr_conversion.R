@@ -73,14 +73,14 @@ format_nlmixr_theta <- function(theta, value) {
 #' @keywords internal
 format_nlmixr_mu_theta <- function(theta, value) {
   check_nlmixr_theta_bounds(theta, value)
-  logOf <- function(x) paste0("log(", as.character(x), ")")
-  hasLower <- !is.na(theta@min) && theta@min > 0
-  hasUpper <- !is.na(theta@max)
-  values <- logOf(value)
-  if (hasUpper) {
-    values <- c(if (hasLower) logOf(theta@min) else "-Inf", values, logOf(theta@max))
-  } else if (hasLower) {
-    values <- c(logOf(theta@min), values)
+  log_of <- function(x) paste0("log(", as.character(x), ")")
+  has_lower <- !is.na(theta@min) && theta@min > 0
+  has_upper <- !is.na(theta@max)
+  values <- log_of(value)
+  if (has_upper) {
+    values <- c(if (has_lower) log_of(theta@min) else "-Inf", values, log_of(theta@max))
+  } else if (has_lower) {
+    values <- c(log_of(theta@min), values)
   }
   return(format_nlmixr_value(values, fix = theta@fix))
 }
@@ -94,21 +94,21 @@ format_nlmixr_mu_theta <- function(theta, value) {
 #' @keywords internal
 nlmixr_ini_theta <- function(model, used, mu_refs = list()) {
   values <- rxode_params(model)
-  thetaNames <- names(values)
-  missing <- thetaNames[is.na(values)]
+  theta_names <- names(values)
+  missing <- theta_names[is.na(values)]
   if (length(missing) > 0) {
     stop(sprintf("THETA(s) %s must have a value to be exported to nlmixr2", paste0(missing, collapse = ", ")))
   }
-  muRefs <- mu_refs %>% purrr::set_names(mu_refs %>% purrr::map_chr(~ .x$theta))
+  mu_refs_by_theta <- mu_refs %>% purrr::set_names(mu_refs %>% purrr::map_chr(~ .x$theta))
   lines <- character(0)
-  for (i in seq_along(thetaNames)) {
-    muRef <- muRefs[[thetaNames[i]]]
-    name <- if (is.null(muRef)) thetaNames[i] else muRef$mu
+  for (i in seq_along(theta_names)) {
+    mu_ref <- mu_refs_by_theta[[theta_names[i]]]
+    name <- if (is.null(mu_ref)) theta_names[i] else mu_ref$mu
     if (!name %in% used) {
       next
     }
     theta <- model@parameters %>% get_by_index(Theta(index = i))
-    value <- if (is.null(muRef)) {
+    value <- if (is.null(mu_ref)) {
       format_nlmixr_theta(theta, value = values[[i]])
     } else {
       format_nlmixr_mu_theta(theta, value = values[[i]])
@@ -159,18 +159,18 @@ nlmixr_ini_omega <- function(model, used) {
   if (nrow(matrix) == 0) {
     return(character(0))
   }
-  diagOmegas <- (model@parameters %>% select("omega"))@list %>% purrr::keep(is_diag)
+  diag_omegas <- (model@parameters %>% select("omega"))@list %>% purrr::keep(is_diag)
   fixed <- rep(FALSE, nrow(matrix))
-  fixed[diagOmegas %>% purrr::map_int(~ .x@index)] <- diagOmegas %>% purrr::map_lgl(~ .x@fix)
+  fixed[diag_omegas %>% purrr::map_int(~ .x@index)] <- diag_omegas %>% purrr::map_lgl(~ .x@fix)
 
   lines <- character(0)
   for (block in get_matrix_blocks(matrix)) {
-    subMatrix <- matrix[block, block, drop = FALSE]
-    if (!any(rownames(subMatrix) %in% used)) {
+    sub_matrix <- matrix[block, block, drop = FALSE]
+    if (!any(rownames(sub_matrix) %in% used)) {
       next
     }
-    lhs <- paste0(rownames(subMatrix), collapse = " + ")
-    values <- subMatrix[upper.tri(subMatrix, diag = TRUE)]
+    lhs <- paste0(rownames(sub_matrix), collapse = " + ")
+    values <- sub_matrix[upper.tri(sub_matrix, diag = TRUE)]
     lines <- c(lines, paste0(lhs, " ~ ", format_nlmixr_value(values, fix = all(fixed[block]))))
   }
   return(lines)
@@ -224,18 +224,18 @@ get_model_tokens <- function(model) {
 #' @return character vector, one line per parameter
 #' @export
 nlmixr_ini <- function(model) {
-  muRef <- nlmixr_apply_mu_references(model)
-  used <- get_model_tokens(muRef$model)
+  mu_ref <- nlmixr_apply_mu_references(model)
+  used <- get_model_tokens(mu_ref$model)
   lines <- c(
-    nlmixr_ini_theta(model, used = used, mu_refs = muRef$refs),
+    nlmixr_ini_theta(model, used = used, mu_refs = mu_ref$refs),
     nlmixr_ini_omega(model, used = used)
   )
   declared <- c(names(rxode_params(model)), rownames(rxode_matrix(model, type = "omega")))
   exported <- unlist(regmatches(lines, gregexpr("[A-Za-z_][A-Za-z0-9_]*", lines)))
-  exportedMuThetas <- muRef$refs %>%
+  exported_mu_thetas <- mu_ref$refs %>%
     purrr::keep(~ .x$mu %in% exported) %>%
     purrr::map_chr(~ .x$theta)
-  dropped <- setdiff(declared, c(exported, exportedMuThetas))
+  dropped <- setdiff(declared, c(exported, exported_mu_thetas))
   if (length(dropped) > 0) {
     warning(sprintf(
       "Parameter(s) %s are not used in the model code and are not exported to nlmixr2.",
@@ -284,10 +284,10 @@ get_endpoints <- function(model) {
 #' @keywords internal
 check_nlmixr_sigmas <- function(model) {
   sigmas <- (model@parameters %>% select("sigma"))@list %>% purrr::keep(is_diag)
-  epsNames <- sigmas %>% purrr::map_chr(~ .x %>% get_name_in_model())
-  endpointEps <- get_endpoints(model) %>% purrr::map_chr(~ paste0("EPS_", .x@sigma))
+  eps_names <- sigmas %>% purrr::map_chr(~ .x %>% get_name_in_model())
+  endpoint_eps <- get_endpoints(model) %>% purrr::map_chr(~ paste0("EPS_", .x@sigma))
 
-  for (sigma in sigmas[epsNames %in% endpointEps]) {
+  for (sigma in sigmas[eps_names %in% endpoint_eps]) {
     variance <- (sigma %>% standardise())@value
     if (is.na(variance) || abs(variance - 1) > sqrt(.Machine$double.eps)) {
       warning(sprintf(
@@ -298,7 +298,7 @@ check_nlmixr_sigmas <- function(model) {
     }
   }
 
-  unused <- setdiff(epsNames, endpointEps)
+  unused <- setdiff(eps_names, endpoint_eps)
   if (length(unused) > 0) {
     warning(sprintf(
       paste0(
@@ -323,7 +323,7 @@ check_nlmixr_sigmas <- function(model) {
 #' @return character vector, one line per statement
 #' @export
 nlmixr_code <- function(model) {
-  unusedEps <- check_nlmixr_sigmas(model)
+  unused_eps <- check_nlmixr_sigmas(model)
   model <- nlmixr_apply_mu_references(model)$model
 
   model@model@list <- model@model@list %>%
@@ -339,7 +339,7 @@ nlmixr_code <- function(model) {
     })
 
   code <- rxode_code(model)
-  for (eps in unusedEps) {
+  for (eps in unused_eps) {
     code <- code %>% replace_all(pattern = VariablePattern(eps), replacement = "0")
   }
   return(code)
@@ -373,11 +373,11 @@ is_sum_call <- function(expr) {
 #' @keywords internal
 flatten_nlmixr_sum <- function(expr, sign = 1) {
   if (is_sum_call(expr)) {
-    rightSign <- if (identical(expr[[1]], as.name("+"))) sign else -sign
+    right_sign <- if (identical(expr[[1]], as.name("+"))) sign else -sign
     if (length(expr) == 2) {
-      return(flatten_nlmixr_sum(expr[[2]], rightSign))
+      return(flatten_nlmixr_sum(expr[[2]], right_sign))
     }
-    return(c(flatten_nlmixr_sum(expr[[2]], sign), flatten_nlmixr_sum(expr[[3]], rightSign)))
+    return(c(flatten_nlmixr_sum(expr[[2]], sign), flatten_nlmixr_sum(expr[[3]], right_sign)))
   }
   return(list(list(sign = sign, expr = expr)))
 }
@@ -407,9 +407,9 @@ build_nlmixr_sum <- function(terms) {
 #' @return the updated R expression
 #' @keywords internal
 substitute_nlmixr_mu_ref <- function(expr, mu, covariates) {
-  muSymbol <- as.name(mu)
-  if (identical(expr, muSymbol)) {
-    return(build_nlmixr_sum(c(list(list(sign = 1, expr = muSymbol)), covariates)))
+  mu_symbol <- as.name(mu)
+  if (identical(expr, mu_symbol)) {
+    return(build_nlmixr_sum(c(list(list(sign = 1, expr = mu_symbol)), covariates)))
   }
   if (!is.call(expr)) {
     return(expr)
@@ -417,7 +417,7 @@ substitute_nlmixr_mu_ref <- function(expr, mu, covariates) {
   if (is_sum_call(expr)) {
     terms <- list()
     for (term in flatten_nlmixr_sum(expr)) {
-      if (identical(term$expr, muSymbol)) {
+      if (identical(term$expr, mu_symbol)) {
         sign <- term$sign
         terms <- c(terms, list(term), covariates %>% purrr::map(~ list(sign = .x$sign * sign, expr = .x$expr)))
       } else {
@@ -440,8 +440,8 @@ substitute_nlmixr_mu_ref <- function(expr, mu, covariates) {
 #' @keywords internal
 get_nlmixr_statement_entries <- function(model) {
   entries <- list()
-  for (recordIndex in seq_along(model@model@list)) {
-    for (statement in model@model@list[[recordIndex]]@statements@list) {
+  for (record_index in seq_along(model@model@list)) {
+    for (statement in model@model@list[[record_index]]@statements@list) {
       assigned <- character(0)
       if (is(statement, "endpoint")) {
         reads <- get_statement_expressions(statement)
@@ -456,7 +456,7 @@ get_nlmixr_statement_entries <- function(model) {
       } else {
         reads <- get_statement_expressions(statement)
       }
-      entry <- list(record = recordIndex, statement = statement, assigned = assigned, reads = extract_nlmixr_tokens(reads))
+      entry <- list(record = record_index, statement = statement, assigned = assigned, reads = extract_nlmixr_tokens(reads))
       entries <- c(entries, list(entry))
     }
   }
@@ -492,33 +492,33 @@ get_nlmixr_property_reads <- function(model) {
 #' @keywords internal
 nlmixr_mu_references <- function(model) {
   values <- rxode_params(model)
-  thetaNames <- names(values)
-  if (length(thetaNames) == 0) {
+  theta_names <- names(values)
+  if (length(theta_names) == 0) {
     return(list())
   }
-  etaNames <- rownames(rxode_matrix(model, type = "omega"))
+  eta_names <- rownames(rxode_matrix(model, type = "omega"))
   entries <- get_nlmixr_statement_entries(model)
   assigned <- unlist(entries %>% purrr::map(~ .x$assigned))
-  propertyReads <- get_nlmixr_property_reads(model)
-  countReads <- function(name, upTo = length(entries)) {
-    count <- sum(entries[seq_len(upTo)] %>% purrr::map_int(~ sum(.x$reads == name)))
-    if (upTo == length(entries)) {
-      count <- count + sum(propertyReads == name)
+  property_reads <- get_nlmixr_property_reads(model)
+  count_reads <- function(name, up_to = length(entries)) {
+    count <- sum(entries[seq_len(up_to)] %>% purrr::map_int(~ sum(.x$reads == name)))
+    if (up_to == length(entries)) {
+      count <- count + sum(property_reads == name)
     }
     return(count)
   }
-  isReadByEndpoint <- function(name) {
+  is_read_by_endpoint <- function(name) {
     return(entries %>% purrr::some(~ is(.x$statement, "endpoint") && name %in% .x$reads))
   }
   # Index of the statement 'name=THETA_X' (single assignment) before the given entry, NA if not found
-  findThetaAlias <- function(name, before) {
+  find_theta_alias <- function(name, before) {
     if (sum(assigned == name) != 1) {
       return(NA_integer_)
     }
     for (k in seq_len(before - 1)) {
       statement <- entries[[k]]$statement
       if (is_plain_nlmixr_equation(statement) && trimws(statement@lhs) == name) {
-        return(if (trimws(statement@rhs) %in% thetaNames) k else NA_integer_)
+        return(if (trimws(statement@rhs) %in% theta_names) k else NA_integer_)
       }
     }
     return(NA_integer_)
@@ -531,7 +531,7 @@ nlmixr_mu_references <- function(model) {
       next
     }
     mu <- trimws(statement@lhs)
-    if (sum(assigned == mu) != 1 || mu %in% c(thetaNames, etaNames) || countReads(mu) == 0) {
+    if (sum(assigned == mu) != 1 || mu %in% c(theta_names, eta_names) || count_reads(mu) == 0) {
       next
     }
     expr <- tryCatch(str2lang(statement@rhs), error = function(e) NULL)
@@ -544,41 +544,41 @@ nlmixr_mu_references <- function(model) {
     terms <- flatten_nlmixr_sum(expr)
     for (t in seq_along(terms)) {
       term <- terms[[t]]$expr
-      isLog <- terms[[t]]$sign > 0 &&
+      is_log <- terms[[t]]$sign > 0 &&
         is.call(term) &&
         identical(term[[1]], as.name("log")) &&
         length(term) == 2 &&
         is.name(term[[2]])
-      if (!isLog) {
+      if (!is_log) {
         next
       }
       variable <- as.character(term[[2]])
-      tvEntry <- NA_integer_
-      if (variable %in% thetaNames) {
+      tv_entry <- NA_integer_
+      if (variable %in% theta_names) {
         theta <- variable
         tv <- NA_character_
       } else {
-        tvEntry <- findThetaAlias(variable, before = k)
-        if (is.na(tvEntry)) {
+        tv_entry <- find_theta_alias(variable, before = k)
+        if (is.na(tv_entry)) {
           next
         }
-        theta <- trimws(entries[[tvEntry]]$statement@rhs)
+        theta <- trimws(entries[[tv_entry]]$statement@rhs)
         tv <- variable
         # Typical value must only be used to define the mu-reference
-        if (countReads(tv) != 1 || countReads(tv, upTo = k) != 1) {
+        if (count_reads(tv) != 1 || count_reads(tv, up_to = k) != 1) {
           next
         }
       }
       # THETA must only be used to define the mu-reference (or its typical value)
       value <- values[[theta]]
-      if (countReads(theta) != 1 || is.na(value) || value <= 0) {
+      if (count_reads(theta) != 1 || is.na(value) || value <= 0) {
         next
       }
       covariates <- terms[-t]
-      if (length(covariates) > 0 && isReadByEndpoint(mu)) {
+      if (length(covariates) > 0 && is_read_by_endpoint(mu)) {
         next
       }
-      ref <- list(mu = mu, theta = theta, tv = tv, entry = k, tv_entry = tvEntry, covariates = covariates)
+      ref <- list(mu = mu, theta = theta, tv = tv, entry = k, tv_entry = tv_entry, covariates = covariates)
       refs <- c(refs, list(ref))
       break
     }
@@ -594,12 +594,12 @@ nlmixr_mu_references <- function(model) {
 #'  with attribute \code{entries} holding the indexes of the statements to remove
 #' @keywords internal
 nlmixr_typical_value_aliases <- function(model, exclude = integer(0)) {
-  thetaNames <- names(rxode_params(model))
+  theta_names <- names(rxode_params(model))
   entries <- get_nlmixr_statement_entries(model)
   assigned <- unlist(entries %>% purrr::map(~ .x$assigned))
-  propertyReads <- get_nlmixr_property_reads(model)
+  property_reads <- get_nlmixr_property_reads(model)
   aliases <- character(0)
-  aliasEntries <- integer(0)
+  alias_entries <- integer(0)
   for (k in setdiff(seq_along(entries), exclude)) {
     statement <- entries[[k]]$statement
     if (!is_plain_nlmixr_equation(statement)) {
@@ -607,19 +607,19 @@ nlmixr_typical_value_aliases <- function(model, exclude = integer(0)) {
     }
     tv <- trimws(statement@lhs)
     theta <- trimws(statement@rhs)
-    if (!startsWith(tv, "TV") || !theta %in% thetaNames || sum(assigned == tv) != 1) {
+    if (!startsWith(tv, "TV") || !theta %in% theta_names || sum(assigned == tv) != 1) {
       next
     }
-    readBefore <- entries[seq_len(k)] %>% purrr::some(~ tv %in% .x$reads)
-    readAfter <- entries[-seq_len(k)] %>% purrr::keep(~ tv %in% .x$reads)
-    readByEndpoint <- readAfter %>% purrr::some(~ is(.x$statement, "endpoint"))
-    if (readBefore || readByEndpoint || (length(readAfter) == 0 && !tv %in% propertyReads)) {
+    read_before <- entries[seq_len(k)] %>% purrr::some(~ tv %in% .x$reads)
+    read_after <- entries[-seq_len(k)] %>% purrr::keep(~ tv %in% .x$reads)
+    read_by_endpoint <- read_after %>% purrr::some(~ is(.x$statement, "endpoint"))
+    if (read_before || read_by_endpoint || (length(read_after) == 0 && !tv %in% property_reads)) {
       next
     }
     aliases[[tv]] <- theta
-    aliasEntries <- c(aliasEntries, k)
+    alias_entries <- c(alias_entries, k)
   }
-  attr(aliases, "entries") <- aliasEntries
+  attr(aliases, "entries") <- alias_entries
   return(aliases)
 }
 
@@ -650,17 +650,17 @@ rewrite_nlmixr_statement <- function(statement, fun, fun_unknown = fun) {
 #' @return list of model statements
 #' @keywords internal
 remove_extra_line_breaks <- function(statements) {
-  retValue <- list()
+  ret_value <- list()
   for (statement in statements) {
-    if (is(statement, "line_break") && (length(retValue) == 0 || is(retValue[[length(retValue)]], "line_break"))) {
+    if (is(statement, "line_break") && (length(ret_value) == 0 || is(ret_value[[length(ret_value)]], "line_break"))) {
       next
     }
-    retValue <- c(retValue, list(statement))
+    ret_value <- c(ret_value, list(statement))
   }
-  if (length(retValue) > 0 && is(retValue[[length(retValue)]], "line_break")) {
-    retValue <- retValue[-length(retValue)]
+  if (length(ret_value) > 0 && is(ret_value[[length(ret_value)]], "line_break")) {
+    ret_value <- ret_value[-length(ret_value)]
   }
-  return(retValue)
+  return(ret_value)
 }
 
 #' Rewrite the mu-referenced parameters according to the nlmixr2 conventions.
@@ -688,58 +688,58 @@ nlmixr_apply_mu_references <- function(model) {
   if (length(refs) == 0) {
     return(list(model = model, refs = refs))
   }
-  tvEntries <- refs %>% purrr::map_int(~ .x$tv_entry)
-  removed <- c(refs %>% purrr::map_int(~ .x$entry), tvEntries[!is.na(tvEntries)])
+  tv_entries <- refs %>% purrr::map_int(~ .x$tv_entry)
+  removed <- c(refs %>% purrr::map_int(~ .x$entry), tv_entries[!is.na(tv_entries)])
   aliases <- nlmixr_typical_value_aliases(model, exclude = removed)
   removed <- c(removed, attr(aliases, "entries"))
-  covariateRefs <- refs %>% purrr::keep(~ length(.x$covariates) > 0)
+  covariate_refs <- refs %>% purrr::keep(~ length(.x$covariates) > 0)
 
-  inlineAliases <- function(text) {
+  inline_aliases <- function(text) {
     for (tv in names(aliases)) {
       text <- text %>% replace_all(pattern = VariablePattern(tv), replacement = aliases[[tv]])
     }
     return(text)
   }
   # Unparsable code: MU_X is replaced by (MU_X + covariate terms)
-  substituteMuAsText <- function(text, ref) {
-    muExpr <- substitute_nlmixr_mu_ref(as.name(ref$mu), ref$mu, ref$covariates)
-    replacement <- paste0("(", deparse_nlmixr(muExpr), ")")
+  substitute_mu_as_text <- function(text, ref) {
+    mu_expr <- substitute_nlmixr_mu_ref(as.name(ref$mu), ref$mu, ref$covariates)
+    replacement <- paste0("(", deparse_nlmixr(mu_expr), ")")
     return(text %>% replace_all(pattern = VariablePattern(ref$mu), replacement = replacement))
   }
   rewrite <- function(text) {
-    text <- inlineAliases(text)
-    for (ref in covariateRefs) {
+    text <- inline_aliases(text)
+    for (ref in covariate_refs) {
       if (!ref$mu %in% extract_nlmixr_tokens(text)) {
         next
       }
       expr <- tryCatch(str2lang(text), error = function(e) NULL)
       if (is.null(expr)) {
-        text <- substituteMuAsText(text, ref)
+        text <- substitute_mu_as_text(text, ref)
       } else {
         text <- deparse_nlmixr(substitute_nlmixr_mu_ref(expr, ref$mu, ref$covariates))
       }
     }
     return(text)
   }
-  rewriteUnknown <- function(text) {
-    text <- inlineAliases(text)
-    for (ref in covariateRefs) {
-      text <- substituteMuAsText(text, ref)
+  rewrite_unknown <- function(text) {
+    text <- inline_aliases(text)
+    for (ref in covariate_refs) {
+      text <- substitute_mu_as_text(text, ref)
     }
     return(text)
   }
 
-  entryRecords <- get_nlmixr_statement_entries(model) %>% purrr::map_int(~ .x$record)
-  for (recordIndex in seq_along(model@model@list)) {
-    record <- model@model@list[[recordIndex]]
-    keep <- !which(entryRecords == recordIndex) %in% removed
+  entry_records <- get_nlmixr_statement_entries(model) %>% purrr::map_int(~ .x$record)
+  for (record_index in seq_along(model@model@list)) {
+    record <- model@model@list[[record_index]]
+    keep <- !which(entry_records == record_index) %in% removed
     statements <- record@statements@list[keep] %>%
-      purrr::map(~ rewrite_nlmixr_statement(.x, fun = rewrite, fun_unknown = rewriteUnknown))
+      purrr::map(~ rewrite_nlmixr_statement(.x, fun = rewrite, fun_unknown = rewrite_unknown))
     if (!all(keep)) {
       statements <- remove_extra_line_breaks(statements)
     }
     record@statements@list <- statements
-    model@model@list[[recordIndex]] <- record
+    model@model@list[[record_index]] <- record
   }
   model@compartments@properties@list <- model@compartments@properties@list %>%
     purrr::map(function(property) {
