@@ -80,11 +80,11 @@ json_v2_endpoint_to_statement <- function(node) {
 #' @return nothing
 #' @keywords internal
 check_endpoint_references <- function(model) {
-  errorRecord <- model@model %>% get_by_name("ERROR")
-  if (length(errorRecord) == 0) {
+  error_record <- model@model %>% get_by_name("ERROR")
+  if (length(error_record) == 0) {
     return(invisible(NULL))
   }
-  endpoints <- errorRecord@statements@list %>% purrr::keep(~ is(.x, "endpoint"))
+  endpoints <- error_record@statements@list %>% purrr::keep(~ is(.x, "endpoint"))
   for (endpoint in endpoints) {
     thetas <- c(endpoint@theta_add, endpoint@theta_prop) %>% purrr::discard(is.na)
     for (theta in thetas) {
@@ -145,15 +145,15 @@ json_v2_to_campsis_model <- function(object, json) {
 
   # Compartments and their properties
   compartments <- records %>% get_compartments()
-  cmtNames <- compartments@list %>% purrr::map_chr(~ .x %>% to_string())
-  propertyClasses <- get_json_v2_property_classes()
-  for (key in names(propertyClasses)) {
-    for (cmtName in names(json[[key]])) {
-      index <- match(cmtName, cmtNames)
+  cmt_names <- compartments@list %>% purrr::map_chr(~ .x %>% to_string())
+  property_classes <- get_json_v2_property_classes()
+  for (key in names(property_classes)) {
+    for (cmt_name in names(json[[key]])) {
+      index <- match(cmt_name, cmt_names)
       if (is.na(index)) {
-        stop(sprintf("Compartment undefined: '%s' in '%s'", cmtName, key))
+        stop(sprintf("Compartment undefined: '%s' in '%s'", cmt_name, key))
       }
-      value <- json[[key]][[cmtName]]
+      value <- json[[key]][[cmt_name]]
       if (is.list(value)) {
         rhs <- value$rhs
         comment <- json_v2_optional_comment(value)
@@ -162,7 +162,7 @@ json_v2_to_campsis_model <- function(object, json) {
         comment <- as.character(NA)
       }
       property <- new(
-        propertyClasses[[key]],
+        property_classes[[key]],
         compartment = as.integer(index),
         rhs = rhs,
         comment = comment
@@ -252,20 +252,20 @@ campsis_model_to_json_v2 <- function(object) {
   json <- list(version = "2.0")
 
   # Main and ODE blocks
-  for (recordName in c("MAIN", "ODE")) {
-    record <- object@model %>% get_by_name(recordName)
+  for (record_name in c("MAIN", "ODE")) {
+    record <- object@model %>% get_by_name(record_name)
     if (!isS4(record)) {
       next
     }
-    json[[tolower(recordName)]] <- record@statements@list %>%
+    json[[tolower(record_name)]] <- record@statements@list %>%
       purrr::map(statement_to_json_v2_node)
   }
 
   # Compartment properties
-  propertyClasses <- get_json_v2_property_classes()
-  for (key in names(propertyClasses)) {
+  property_classes <- get_json_v2_property_classes()
+  for (key in names(property_classes)) {
     properties <- object@compartments@properties@list %>%
-      purrr::keep(~ is(.x, propertyClasses[[key]]))
+      purrr::keep(~ is(.x, property_classes[[key]]))
     if (length(properties) == 0) {
       next
     }
@@ -282,15 +282,15 @@ campsis_model_to_json_v2 <- function(object) {
   }
 
   # Endpoints or raw error block
-  errorRecord <- object@model %>% get_by_name("ERROR")
-  if (length(errorRecord) > 0) {
-    statements <- errorRecord@statements@list
-    isEndpoint <- statements %>% purrr::map_lgl(~ is(.x, "endpoint"))
-    isLineBreak <- statements %>% purrr::map_lgl(~ is(.x, "line_break"))
-    if (any(isEndpoint) && all(isEndpoint | isLineBreak)) {
-      json$endpoints <- statements[isEndpoint] %>% purrr::map(endpoint_to_json_v2_node)
+  error_record <- object@model %>% get_by_name("ERROR")
+  if (length(error_record) > 0) {
+    statements <- error_record@statements@list
+    is_endpoint <- statements %>% purrr::map_lgl(~ is(.x, "endpoint"))
+    is_line_break <- statements %>% purrr::map_lgl(~ is(.x, "line_break"))
+    if (any(is_endpoint) && all(is_endpoint | is_line_break)) {
+      json$endpoints <- statements[is_endpoint] %>% purrr::map(endpoint_to_json_v2_node)
     } else {
-      if (any(isEndpoint)) {
+      if (any(is_endpoint)) {
         warning("ERROR record mixes endpoints with other statements: endpoints are exported as raw code.")
       }
       # Kept as a list so that a single line is still serialised as an array
