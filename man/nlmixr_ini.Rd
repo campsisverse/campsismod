@@ -22,3 +22,8 @@ block, their THETAs holding the standard deviations. Parameters that are not
 used in the model code are dropped with a warning, since nlmixr2 rejects
 them.
 }
+\details{
+Mu-referenced THETAs (\code{MU_X=log(TVX)}, see
+\code{\link{nlmixr_mu_references}}) are exported on the log scale under the
+name of their mu-reference: \code{MU_X <- log(value)}.
+}

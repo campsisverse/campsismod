@@ -4,12 +4,14 @@
 \alias{nlmixr_ini_theta}
 \title{Get the THETA lines of the nlmixr2 ini block.}
 \usage{
-nlmixr_ini_theta(model, used)
+nlmixr_ini_theta(model, used, mu_refs = list())
 }
 \arguments{
 \item{model}{Campsis model}
 
 \item{used}{names of the variables used in the model code}
+
+\item{mu_refs}{mu-referenced THETAs, see \code{\link{nlmixr_mu_references}}}
 }
 \value{
 character vector

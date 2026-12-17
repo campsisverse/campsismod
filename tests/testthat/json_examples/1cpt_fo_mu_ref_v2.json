@@ -1,0 +1,119 @@
+{
+  "version": "2.0",
+  "main": [
+    {
+      "lhs": "TVBIO",
+      "rhs": "THETA_BIO"
+    },
+    {
+      "lhs": "TVKA",
+      "rhs": "THETA_KA"
+    },
+    {
+      "lhs": "TVVC",
+      "rhs": "THETA_VC"
+    },
+    {
+      "lhs": "TVCL",
+      "rhs": "THETA_CL"
+    },
+    {
+      "type": "blank"
+    },
+    {
+      "lhs": "MU_KA",
+      "rhs": "log(TVKA)"
+    },
+    {
+      "lhs": "MU_VC",
+      "rhs": "log(TVVC)"
+    },
+    {
+      "lhs": "MU_CL",
+      "rhs": "log(TVCL)"
+    },
+    {
+      "type": "blank"
+    },
+    {
+      "lhs": "BIO",
+      "rhs": "TVBIO"
+    },
+    {
+      "lhs": "KA",
+      "rhs": "exp(MU_KA + ETA_KA)"
+    },
+    {
+      "lhs": "VC",
+      "rhs": "exp(MU_VC + ETA_VC)"
+    },
+    {
+      "lhs": "CL",
+      "rhs": "exp(MU_CL + ETA_CL)"
+    }
+  ],
+  "ode": [
+    {
+      "compartment": "ABS",
+      "rate": "-KA*ABS"
+    },
+    {
+      "compartment": "CENTRAL",
+      "rate": "KA*ABS - CL/VC*CENTRAL"
+    },
+    {
+      "lhs": "CONC",
+      "rhs": "CENTRAL/VC"
+    }
+  ],
+  "f": {
+    "ABS": "BIO"
+  },
+  "parameters": [
+    {
+      "name": "BIO",
+      "value": 1.0,
+      "label": "Bioavailability",
+      "type": "theta"
+    },
+    {
+      "name": "KA",
+      "value": 1.0,
+      "label": "Absorption rate",
+      "type": "theta",
+      "unit": "1/h"
+    },
+    {
+      "name": "VC",
+      "value": 10.0,
+      "label": "Volume of central compartment",
+      "type": "theta",
+      "unit": "L"
+    },
+    {
+      "name": "CL",
+      "value": 3.0,
+      "label": "Clearance",
+      "type": "theta",
+      "unit": "L/h"
+    },
+    {
+      "name": "KA",
+      "value": 25.0,
+      "var_type": "cv%",
+      "type": "omega"
+    },
+    {
+      "name": "VC",
+      "value": 25.0,
+      "var_type": "cv%",
+      "type": "omega"
+    },
+    {
+      "name": "CL",
+      "value": 25.0,
+      "var_type": "cv%",
+      "type": "omega"
+    }
+  ]
+}

@@ -180,6 +180,135 @@ test_that("Unnamed compartments keep their prefixed name", {
   expect_true(any(grepl("d/dt(A_1)", nlmod@model, fixed = TRUE)))
 })
 
+mu_ref_model <- function() {
+  return(CampsisModel(json = file.path(getwd(), test_path(), "json_examples", "1cpt_fo_mu_ref_v2.json")))
+}
+
+mu_ref_covariates_model <- function() {
+  return(CampsisModel(json = file.path(getwd(), test_path(), "json_examples", "1cpt_fo_mu_ref_covariates_v2.json")))
+}
+
+test_that("Mu-referenced parameters follow the nlmixr2 conventions", {
+  nlmod <- mu_ref_model() %>% export(dest = "nlmixr2")
+  omegaVar <- as.character(log(0.25^2 + 1))
+  expect_equal(
+    nlmod@ini,
+    c(
+      "THETA_BIO <- 1; label(\"Bioavailability\")",
+      "MU_KA <- log(1); label(\"Absorption rate\")",
+      "MU_VC <- log(10); label(\"Volume of central compartment\")",
+      "MU_CL <- log(3); label(\"Clearance\")",
+      paste0("ETA_KA ~ ", omegaVar),
+      paste0("ETA_VC ~ ", omegaVar),
+      paste0("ETA_CL ~ ", omegaVar)
+    )
+  )
+  # No TV/MU statements, no leftover blank lines, non mu-referenced BIO kept with its THETA
+  expect_equal(
+    nlmod@model,
+    c(
+      "BIO=THETA_BIO",
+      "KA=exp(MU_KA + ETA_KA)",
+      "VC=exp(MU_VC + ETA_VC)",
+      "CL=exp(MU_CL + ETA_CL)",
+      "d/dt(ABS)=-KA*ABS",
+      "d/dt(CENTRAL)=KA*ABS - CL/VC*CENTRAL",
+      "CONC=CENTRAL/VC",
+      "f(ABS)=BIO"
+    )
+  )
+  expect_type(parse(text = nlmod %>% to_string()), "expression")
+})
+
+test_that("Covariate terms on mu-references are moved into the model expressions", {
+  nlmod <- mu_ref_covariates_model() %>% export(dest = "nlmixr2")
+  expect_equal(
+    nlmod@ini[1:8],
+    c(
+      "THETA_BIO <- 1; label(\"Bioavailability\")",
+      "MU_KA <- log(1); label(\"Absorption rate\")",
+      "MU_VC <- log(10); label(\"Volume of central compartment\")",
+      "MU_CL <- log(3); label(\"Clearance\")",
+      "THETA_VC_WT <- 1; label(\"Effect of weight on VC\")",
+      "THETA_CL_WT <- 0.75; label(\"Effect of weight on CL\")",
+      "THETA_CL_AGE <- 0.01; label(\"Effect of age on CL\")",
+      "THETA_PROP_RUV <- 0.1; label(\"Proportional residual error (SD)\")"
+    )
+  )
+  expect_equal(
+    nlmod@model[1:4],
+    c(
+      "BIO=THETA_BIO",
+      "KA=exp(MU_KA + ETA_KA)",
+      "VC=exp(MU_VC + THETA_VC_WT * log(WT/70) + ETA_VC)",
+      # Covariate terms follow MU_CL, whatever its position in the sum
+      "CL=exp(ETA_CL + MU_CL + THETA_CL_WT * log(WT/70) - THETA_CL_AGE * (AGE - 40))"
+    )
+  )
+  expect_false(any(grepl("^(TV|MU_)[A-Z]+=", nlmod@model)))
+  expect_equal(nlmod@model[length(nlmod@model)], "CONC ~ prop(THETA_PROP_RUV)")
+})
+
+test_that("Mu-referencing is detected by rxode2/nlmixr2", {
+  skip_if_not_installed("rxode2")
+  nlmod <- mu_ref_covariates_model() %>% export(dest = "nlmixr2")
+  ui <- suppressMessages(rxode2::rxode2(eval(parse(text = nlmod %>% to_string()))))
+  muRef <- ui$muRefTable
+  expect_equal(muRef$theta, c("MU_KA", "MU_VC", "MU_CL"))
+  expect_equal(muRef$eta, c("ETA_KA", "ETA_VC", "ETA_CL"))
+  expect_match(muRef$covariates[muRef$theta == "MU_CL"], "THETA_CL_WT", fixed = TRUE)
+  expect_equal(ui$theta[["MU_CL"]], log(3))
+  expect_equal(ui$theta[["THETA_BIO"]], 1)
+})
+
+test_that("Bounds of mu-referenced THETAs are log-transformed", {
+  model <- mu_ref_model() %>%
+    delete(Equation("TVKA")) %>%
+    replace(Equation("MU_KA", "log(THETA_KA)")) %>% # THETA used directly
+    replace(Theta(name = "KA", index = 2, value = 1, min = 0)) %>%
+    replace(Theta(name = "VC", index = 3, value = 10, min = 1, max = 100)) %>%
+    replace(Theta(name = "CL", index = 4, value = 3, max = 10, fix = TRUE))
+  nlmod <- model %>% export(dest = "nlmixr2")
+  expect_equal(
+    nlmod@ini[2:4],
+    c(
+      "MU_KA <- log(1)", # min = 0 gives no constraint on the log scale
+      "MU_VC <- c(log(1), log(10), log(100))",
+      "MU_CL <- fix(c(-Inf, log(3), log(10)))"
+    )
+  )
+  expect_true("KA=exp(MU_KA + ETA_KA)" %in% nlmod@model)
+  expect_false(any(grepl("THETA_KA|MU_KA=", nlmod@model)))
+
+  skip_if_not_installed("rxode2")
+  ui <- suppressMessages(rxode2::rxode2(eval(parse(text = nlmod %>% to_string()))))
+  bounds <- ui$iniDf[ui$iniDf$name %in% c("MU_VC", "MU_CL"), ]
+  expect_equal(bounds$lower, c(log(1), -Inf))
+  expect_equal(bounds$upper, c(log(100), log(10)))
+  expect_equal(bounds$fix, c(FALSE, TRUE))
+})
+
+test_that("THETAs are not mu-referenced when the rewriting is not exact", {
+  # THETA_KA also used elsewhere
+  nlmod <- mu_ref_model() %>%
+    add(Equation("KA_DOUBLE", "2*THETA_KA")) %>%
+    export(dest = "nlmixr2")
+  expect_equal(nlmod@ini[2:3], c("THETA_KA <- 1; label(\"Absorption rate\")", "MU_VC <- log(10); label(\"Volume of central compartment\")"))
+  expect_equal(nlmod@model[1], "MU_KA=log(THETA_KA)")
+  expect_true(all(c("KA=exp(MU_KA + ETA_KA)", "VC=exp(MU_VC + ETA_VC)") %in% nlmod@model))
+
+  # Non-positive THETA value
+  nlmod <- mu_ref_model() %>%
+    replace(Theta(name = "KA", index = 2, value = -1)) %>%
+    export(dest = "nlmixr2")
+  expect_equal(nlmod@ini[2], "THETA_KA <- -1")
+  expect_equal(nlmod@model[1], "MU_KA=log(THETA_KA)")
+
+  # Models without mu-referencing are left untouched (typical values are kept)
+  nlmod <- endpoints_model() %>% export(dest = "nlmixr2")
+  expect_true(all(c("TVKA=THETA_KA", "KA=TVKA * exp(ETA_KA)") %in% nlmod@model))
+})
+
 test_that("Unsupported destination gives an explicit error", {
   expect_error(
     model_suite$pk$`1cpt_fo` %>% export(dest = "nlmixr"),

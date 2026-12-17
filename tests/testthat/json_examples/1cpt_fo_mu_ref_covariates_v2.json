@@ -1,0 +1,43 @@
+{
+  "version": "2.0",
+  "main": [
+    { "lhs": "TVBIO", "rhs": "THETA_BIO" },
+    { "lhs": "TVKA", "rhs": "THETA_KA" },
+    { "lhs": "TVVC", "rhs": "THETA_VC" },
+    { "lhs": "TVCL", "rhs": "THETA_CL" },
+    { "type": "blank" },
+    { "lhs": "MU_KA", "rhs": "log(TVKA)" },
+    { "lhs": "MU_VC", "rhs": "log(TVVC) + THETA_VC_WT*log(WT/70)" },
+    { "lhs": "MU_CL", "rhs": "log(TVCL) + THETA_CL_WT*log(WT/70) - THETA_CL_AGE*(AGE - 40)", "comment": "Covariate effects" },
+    { "type": "blank" },
+    { "lhs": "BIO", "rhs": "TVBIO" },
+    { "lhs": "KA", "rhs": "exp(MU_KA + ETA_KA)" },
+    { "lhs": "VC", "rhs": "exp(MU_VC + ETA_VC)" },
+    { "lhs": "CL", "rhs": "exp(ETA_CL + MU_CL)" }
+  ],
+  "ode": [
+    { "compartment": "ABS", "rate": "-KA*ABS" },
+    { "compartment": "CENTRAL", "rate": "KA*ABS - CL/VC*CENTRAL" },
+    { "lhs": "CONC", "rhs": "CENTRAL/VC" }
+  ],
+  "f": {
+    "ABS": "BIO"
+  },
+  "endpoints": [
+    { "variable": "CONC", "error_model": "proportional", "theta_prop": "PROP_RUV", "sigma": "RUV" }
+  ],
+  "parameters": [
+    { "type": "theta", "name": "BIO", "value": 1.0, "label": "Bioavailability" },
+    { "type": "theta", "name": "KA", "value": 1.0, "label": "Absorption rate", "unit": "1/h" },
+    { "type": "theta", "name": "VC", "value": 10.0, "label": "Volume of central compartment", "unit": "L" },
+    { "type": "theta", "name": "CL", "value": 3.0, "label": "Clearance", "unit": "L/h" },
+    { "type": "theta", "name": "VC_WT", "value": 1.0, "label": "Effect of weight on VC" },
+    { "type": "theta", "name": "CL_WT", "value": 0.75, "label": "Effect of weight on CL" },
+    { "type": "theta", "name": "CL_AGE", "value": 0.01, "label": "Effect of age on CL" },
+    { "type": "theta", "name": "PROP_RUV", "value": 0.1, "label": "Proportional residual error (SD)" },
+    { "type": "omega", "name": "KA", "value": 25.0, "var_type": "cv%" },
+    { "type": "omega", "name": "VC", "value": 25.0, "var_type": "cv%" },
+    { "type": "omega", "name": "CL", "value": 25.0, "var_type": "cv%" },
+    { "type": "sigma", "name": "RUV", "value": 1.0, "var_type": "var" }
+  ]
+}
